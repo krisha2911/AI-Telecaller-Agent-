@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+python-multipart
+groq
+twilio
+edge-tts
+faster-whisper
+python-dotenv
+apscheduler
+pytz
+requests
+psycopg2-binary
+pydantic

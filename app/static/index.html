@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AI Caller Dashboard</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
+  <style>
+    body { background: #f4f6f9; }
+    .nav-tabs .nav-link.active { font-weight: 600; }
+    .badge-pending   { background: #ffc107; color: #000; }
+    .badge-called    { background: #198754; }
+    .badge-failed    { background: #dc3545; }
+    .badge-calling   { background: #0d6efd; }
+    table { font-size: 0.9rem; }
+    .transcript-box  { background:#f8f9fa; border-radius:8px; padding:12px; max-height:300px; overflow-y:auto; }
+    .msg-user { text-align:right; }
+    .msg-user span  { background:#0d6efd; color:#fff; border-radius:12px 12px 0 12px; padding:6px 12px; display:inline-block; max-width:80%; }
+    .msg-ai span    { background:#e9ecef; color:#000; border-radius:12px 12px 12px 0; padding:6px 12px; display:inline-block; max-width:80%; }
+    .msg-label { font-size:0.75rem; color:#888; margin-bottom:2px; }
+  </style>
+</head>
+<body>
+<div class="container py-4">
+  <h3 class="mb-1">AI Real Estate Caller</h3>
+  <p class="text-muted mb-4">Dashboard</p>
+
+  <!-- Stats -->
+  <div class="row g-3 mb-4" id="stats">
+    <div class="col-6 col-md-3"><div class="card text-center p-3"><div class="fs-2 fw-bold" id="stat-contacts">-</div><div class="text-muted">Total Contacts</div></div></div>
+    <div class="col-6 col-md-3"><div class="card text-center p-3"><div class="fs-2 fw-bold text-warning" id="stat-pending">-</div><div class="text-muted">Pending</div></div></div>
+    <div class="col-6 col-md-3"><div class="card text-center p-3"><div class="fs-2 fw-bold text-success" id="stat-called">-</div><div class="text-muted">Called</div></div></div>
+    <div class="col-6 col-md-3"><div class="card text-center p-3"><div class="fs-2 fw-bold text-danger" id="stat-followups">-</div><div class="text-muted">Follow-ups</div></div></div>
+  </div>
+
+  <!-- Tabs -->
+  <ul class="nav nav-tabs mb-3" id="tabs">
+    <li class="nav-item"><a class="nav-link active" href="#" onclick="showTab('contacts')">Contacts</a></li>
+    <li class="nav-item"><a class="nav-link" href="#" onclick="showTab('calls')">Call History</a></li>
+    <li class="nav-item"><a class="nav-link" href="#" onclick="showTab('followups')">Follow-ups</a></li>
+    <li class="nav-item"><a class="nav-link" href="#" onclick="showTab('schedule')">Schedule</a></li>
+  </ul>
+
+  <!-- CONTACTS TAB -->
+  <div id="tab-contacts">
+    <div class="card p-3 mb-3">
+      <h6>Upload Contacts CSV</h6>
+      <p class="text-muted small">CSV must have columns: <code>name</code>, <code>phone_number</code></p>
+      <div class="d-flex gap-2 align-items-center">
+        <input type="file" id="csv-file" accept=".csv" class="form-control" style="max-width:300px"/>
+        <button class="btn btn-primary" onclick="uploadCSV()">Upload</button>
+      </div>
+      <div id="upload-msg" class="mt-2 text-success small"></div>
+    </div>
+    <div class="card p-3">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="mb-0">Contacts</h6>
+        <div class="d-flex gap-2">
+          <button class="btn btn-success btn-sm" onclick="startBulkCall()">Call All Pending Now</button>
+          <button class="btn btn-outline-secondary btn-sm" onclick="loadContacts()">Refresh</button>
+        </div>
+      </div>
+      <div id="bulk-msg" class="mb-2 text-info small"></div>
+      <table class="table table-hover">
+        <thead><tr><th>Name</th><th>Phone</th><th>Status</th><th>Called At</th><th>Action</th></tr></thead>
+        <tbody id="contacts-table"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- CALLS TAB -->
+  <div id="tab-calls" style="display:none">
+    <div class="card p-3">
+      <div class="d-flex justify-content-between mb-3">
+        <h6 class="mb-0">Call History</h6>
+        <button class="btn btn-outline-secondary btn-sm" onclick="loadCalls()">Refresh</button>
+      </div>
+      <table class="table table-hover">
+        <thead><tr><th>Phone</th><th>Started</th><th>Ended</th><th>Outcome</th><th>Transcript</th></tr></thead>
+        <tbody id="calls-table"></tbody>
+      </table>
+    </div>
+    <!-- Transcript Modal -->
+    <div id="transcript-panel" class="card p-3 mt-3" style="display:none">
+      <h6>Transcript — <span id="transcript-phone"></span></h6>
+      <div class="transcript-box" id="transcript-body"></div>
+    </div>
+  </div>
+
+  <!-- FOLLOW-UPS TAB -->
+  <div id="tab-followups" style="display:none">
+    <div class="card p-3">
+      <div class="d-flex justify-content-between mb-3">
+        <h6 class="mb-0">Pending Follow-ups</h6>
+        <button class="btn btn-outline-secondary btn-sm" onclick="loadFollowups()">Refresh</button>
+      </div>
+      <table class="table table-hover">
+        <thead><tr><th>Type</th><th>Phone</th><th>Notes</th><th>Detected At</th><th>Action</th></tr></thead>
+        <tbody id="followups-table"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- SCHEDULE TAB -->
+  <div id="tab-schedule" style="display:none">
+    <div class="card p-3 mb-3">
+      <h6>Schedule Bulk Call</h6>
+      <p class="text-muted small">Calls will only be made during business hours (9am – 6pm IST).</p>
+      <div class="row g-2">
+        <div class="col-md-4">
+          <label class="form-label">Start Date & Time (IST)</label>
+          <input type="datetime-local" id="schedule-time" class="form-control"/>
+        </div>
+        <div class="col-md-2 d-flex align-items-end">
+          <button class="btn btn-primary w-100" onclick="scheduleBulkCall()">Schedule</button>
+        </div>
+      </div>
+      <div id="schedule-msg" class="mt-2 text-success small"></div>
+    </div>
+    <div class="card p-3">
+      <div class="d-flex justify-content-between mb-3">
+        <h6 class="mb-0">Scheduled Jobs</h6>
+        <button class="btn btn-outline-secondary btn-sm" onclick="loadJobs()">Refresh</button>
+      </div>
+      <table class="table">
+        <thead><tr><th>Job ID</th><th>Next Run</th><th>Action</th></tr></thead>
+        <tbody id="jobs-table"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const API = '';
+
+function showTab(name) {
+  ['contacts','calls','followups','schedule'].forEach(t => {
+    document.getElementById('tab-'+t).style.display = t === name ? '' : 'none';
+  });
+  document.querySelectorAll('.nav-link').forEach((el,i) => {
+    el.classList.toggle('active', ['contacts','calls','followups','schedule'][i] === name);
+  });
+  if (name === 'contacts')  loadContacts();
+  if (name === 'calls')     loadCalls();
+  if (name === 'followups') loadFollowups();
+  if (name === 'schedule')  loadJobs();
+}
+
+async function loadStats() {
+  const [contacts, followups] = await Promise.all([
+    fetch('/contacts').then(r=>r.json()),
+    fetch('/follow-ups').then(r=>r.json())
+  ]);
+  document.getElementById('stat-contacts').textContent = contacts.length;
+  document.getElementById('stat-pending').textContent  = contacts.filter(c=>c.status==='pending').length;
+  document.getElementById('stat-called').textContent   = contacts.filter(c=>c.status==='called').length;
+  document.getElementById('stat-followups').textContent = followups.length;
+}
+
+async function uploadCSV() {
+  const file = document.getElementById('csv-file').files[0];
+  if (!file) return;
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch('/contacts/upload', { method:'POST', body: form });
+  const data = await res.json();
+  document.getElementById('upload-msg').textContent = data.message || 'Done';
+  loadContacts(); loadStats();
+}
+
+async function loadContacts() {
+  const contacts = await fetch('/contacts').then(r=>r.json());
+  const tbody = document.getElementById('contacts-table');
+  tbody.innerHTML = contacts.length === 0
+    ? '<tr><td colspan="5" class="text-center text-muted">No contacts yet. Upload a CSV.</td></tr>'
+    : contacts.map(c => `
+      <tr>
+        <td>${c.name || '-'}</td>
+        <td>${c.phone_number}</td>
+        <td><span class="badge badge-${c.status}">${c.status}</span></td>
+        <td>${c.called_at || '-'}</td>
+        <td>
+          ${c.status === 'pending' || c.status === 'failed'
+            ? `<button class="btn btn-sm btn-outline-primary" onclick="callOne(${c.id}, '${c.phone_number}')">Call Now</button>`
+            : ''}
+        </td>
+      </tr>`).join('');
+  loadStats();
+}
+
+async function callOne(id, phone) {
+  await fetch(`/contacts/${id}/call`, { method:'POST' });
+  setTimeout(loadContacts, 1500);
+}
+
+async function startBulkCall() {
+  document.getElementById('bulk-msg').textContent = 'Starting bulk call...';
+  const res = await fetch('/contacts/bulk-call', { method:'POST' });
+  const data = await res.json();
+  document.getElementById('bulk-msg').textContent = data.message;
+  setTimeout(loadContacts, 2000);
+}
+
+async function loadCalls() {
+  const calls = await fetch('/calls').then(r=>r.json());
+  const tbody = document.getElementById('calls-table');
+  const outcomeColor = { completed:'success', not_interested:'danger', 'in-progress':'warning' };
+  tbody.innerHTML = calls.length === 0
+    ? '<tr><td colspan="5" class="text-center text-muted">No calls yet.</td></tr>'
+    : calls.map(c => `
+      <tr>
+        <td>${c.phone_number}</td>
+        <td>${c.started_at}</td>
+        <td>${c.ended_at || '-'}</td>
+        <td><span class="badge bg-${outcomeColor[c.outcome]||'secondary'}">${c.outcome}</span></td>
+        <td><button class="btn btn-sm btn-outline-secondary" onclick="showTranscript('${c.call_sid}','${c.phone_number}')">View</button></td>
+      </tr>`).join('');
+}
+
+async function showTranscript(callSid, phone) {
+  const msgs = await fetch(`/calls/${callSid}/messages`).then(r=>r.json());
+  document.getElementById('transcript-phone').textContent = phone;
+  document.getElementById('transcript-body').innerHTML = msgs.map(m => `
+    <div class="mb-2 msg-${m.speaker}">
+      <div class="msg-label">${m.speaker === 'ai' ? 'Agent' : 'Customer'} · ${m.timestamp}</div>
+      <span>${m.text}</span>
+    </div>`).join('');
+  document.getElementById('transcript-panel').style.display = '';
+}
+
+async function loadFollowups() {
+  const rows = await fetch('/follow-ups').then(r=>r.json());
+  const tbody = document.getElementById('followups-table');
+  tbody.innerHTML = rows.length === 0
+    ? '<tr><td colspan="5" class="text-center text-muted">No pending follow-ups.</td></tr>'
+    : rows.map(r => `
+      <tr>
+        <td><span class="badge bg-info">${r.type}</span></td>
+        <td>${r.phone_number}</td>
+        <td>${r.notes}</td>
+        <td>${r.created_at}</td>
+        <td><button class="btn btn-sm btn-success" onclick="markDone(${r.id})">Done</button></td>
+      </tr>`).join('');
+}
+
+async function markDone(id) {
+  await fetch(`/follow-ups/${id}/done`, { method:'POST' });
+  loadFollowups(); loadStats();
+}
+
+async function scheduleBulkCall() {
+  const dt = document.getElementById('schedule-time').value;
+  if (!dt) { document.getElementById('schedule-msg').textContent = 'Please pick a date and time.'; return; }
+  const res = await fetch('/contacts/schedule-call', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ scheduled_at: dt })
+  });
+  const data = await res.json();
+  document.getElementById('schedule-msg').textContent = data.message;
+  loadJobs();
+}
+
+async function loadJobs() {
+  const jobs = await fetch('/scheduled-jobs').then(r=>r.json());
+  const tbody = document.getElementById('jobs-table');
+  tbody.innerHTML = jobs.length === 0
+    ? '<tr><td colspan="3" class="text-center text-muted">No scheduled jobs.</td></tr>'
+    : jobs.map(j => `
+      <tr>
+        <td>${j.id}</td>
+        <td>${j.next_run}</td>
+        <td><button class="btn btn-sm btn-danger" onclick="cancelJob('${j.id}')">Cancel</button></td>
+      </tr>`).join('');
+}
+
+async function cancelJob(id) {
+  await fetch(`/scheduled-jobs/${id}`, { method:'DELETE' });
+  loadJobs();
+}
+
+// Init
+loadStats();
+loadContacts();
+</script>
+</body>
+</html>

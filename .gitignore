@@ -1,0 +1,5 @@
+.env
+calls.db
+audio_files/
+__pycache__/
+*.pyc
